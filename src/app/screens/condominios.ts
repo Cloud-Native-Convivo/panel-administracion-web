@@ -1,7 +1,7 @@
 import { Component, computed, signal, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Edit2, Trash2, Map, ShieldCheck, FileText, ClipboardList } from 'lucide-angular';
-import { forkJoin } from 'rxjs';
+import { finalize, forkJoin } from 'rxjs';
 import { ModalDialog } from '../shared/modal-dialog';
 import { CondominiosService, type SolicitudAsignacion } from '../services/condominios.service';
 import { EspaciosService } from '../services/espacios.service';
@@ -46,15 +46,36 @@ export class Condominios implements OnInit {
     });
   }
 
-  protected aprobarSolicitud(id: number): void {
-    this.condominiosService.aprobarSolicitud(id).subscribe({
-      next: () => this.solicitudes.update((lista) => lista.filter((solicitud) => solicitud.id !== id)),
-      // Un 422 trae el motivo (p. ej. la unidad ya no existe); se muestra tal cual.
-      error: (err: { error?: { message?: unknown } }) =>
-        this.errorSolicitudes.set(
-          typeof err?.error?.message === 'string' ? err.error.message : 'No se pudo aprobar la solicitud.',
-        ),
+  // Ids con la aprobación en curso: un segundo clic sobre la misma fila no emite otro POST.
+  protected readonly aprobandoIds = signal<ReadonlySet<number>>(new Set());
+
+  private marcarAprobando(id: number, enCurso: boolean): void {
+    this.aprobandoIds.update((ids) => {
+      const copia = new Set(ids);
+      if (enCurso) copia.add(id);
+      else copia.delete(id);
+      return copia;
     });
+  }
+
+  protected aprobarSolicitud(id: number): void {
+    if (this.aprobandoIds().has(id)) return;
+    this.marcarAprobando(id, true);
+    const quitarFila = () => this.solicitudes.update((lista) => lista.filter((solicitud) => solicitud.id !== id));
+    this.condominiosService
+      .aprobarSolicitud(id)
+      .pipe(finalize(() => this.marcarAprobando(id, false)))
+      .subscribe({
+        next: quitarFila,
+        error: (err: { status?: number; error?: { message?: unknown } }) => {
+          // 409: ya procesada (p. ej. un envío anterior sí llegó); no es un error para el admin.
+          if (err?.status === 409) return quitarFila();
+          // Un 422 trae el motivo (p. ej. la unidad ya no existe); se muestra tal cual.
+          this.errorSolicitudes.set(
+            typeof err?.error?.message === 'string' ? err.error.message : 'No se pudo aprobar la solicitud.',
+          );
+        },
+      });
   }
 
   /** El admin reconoce el condominio por su nombre, no por el id. */
