@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { Subject, of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Condominios } from './condominios';
 import { CondominiosService } from '../services/condominios.service';
@@ -119,5 +119,94 @@ describe('Condominios Screen: doble envio', () => {
 
     expect(pantalla.guardando()).toBe(false);
     expect(pantalla.modalEliminarVisible()).toBe(false);
+  });
+});
+
+describe('Condominios Screen: aprobar solicitud', () => {
+  interface PantallaSolicitudes {
+    aprobarSolicitud: (id: number) => void;
+    aprobandoIds: () => ReadonlySet<number>;
+    solicitudes: () => { id: number }[];
+    errorSolicitudes: () => string | null;
+  }
+  const solicitudes = [
+    { id: 1, usuario_sub: 'a', condominio_id: 7, unidad: 'Casa 24', estado: 'PENDIENTE' },
+    { id: 2, usuario_sub: 'b', condominio_id: 7, unidad: 'Casa 25', estado: 'PENDIENTE' },
+  ];
+  let aprobar: ReturnType<typeof vi.fn>;
+
+  const crear = () => {
+    const fixture = TestBed.createComponent(Condominios);
+    fixture.detectChanges();
+    return { fixture, pantalla: fixture.componentInstance as unknown as PantallaSolicitudes, dom: fixture.nativeElement as HTMLElement };
+  };
+  const botonesAprobar = (dom: HTMLElement) =>
+    Array.from(dom.querySelectorAll('button')).filter((b) => /Aprob/.test(b.textContent ?? ''));
+
+  beforeEach(() => {
+    aprobar = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: CondominiosService,
+          useValue: {
+            condominios: signal<Condominio[]>([]),
+            condominioActivo: signal<Condominio | null>(null),
+            error: signal<string | null>(null),
+            loadCondominios: vi.fn(),
+            listarSolicitudes: vi.fn().mockReturnValue(of(solicitudes)),
+            aprobarSolicitud: aprobar,
+          },
+        },
+        { provide: EspaciosService, useValue: { listar: vi.fn().mockReturnValue(of([])) } },
+        { provide: GastosComunesService, useValue: { listar: vi.fn().mockReturnValue(of({ content: [] })) } },
+      ],
+    });
+  });
+
+  it('dos aprobarSolicitud seguidos emiten un solo POST y la fila queda deshabilitada', () => {
+    const enVuelo = new Subject<unknown>();
+    aprobar.mockReturnValue(enVuelo);
+    const { fixture, pantalla, dom } = crear();
+
+    pantalla.aprobarSolicitud(1);
+    pantalla.aprobarSolicitud(1);
+    fixture.detectChanges();
+
+    expect(aprobar).toHaveBeenCalledTimes(1);
+    const [enCurso, otra] = botonesAprobar(dom);
+    expect(enCurso.textContent).toContain('Aprobando');
+    expect(enCurso.disabled).toBe(true);
+    expect(otra.disabled).toBe(false);
+
+    enVuelo.next({});
+    enVuelo.complete();
+    fixture.detectChanges();
+
+    expect(pantalla.solicitudes().map((s) => s.id)).toEqual([2]);
+    expect(pantalla.aprobandoIds().size).toBe(0);
+  });
+
+  it('un 409 (ya procesada) quita la fila sin mostrar error', () => {
+    aprobar.mockReturnValue(throwError(() => ({ status: 409, error: { message: 'La solicitud ya fue procesada' } })));
+    const { pantalla } = crear();
+
+    pantalla.aprobarSolicitud(1);
+
+    expect(pantalla.solicitudes().map((s) => s.id)).toEqual([2]);
+    expect(pantalla.errorSolicitudes()).toBeNull();
+    expect(pantalla.aprobandoIds().size).toBe(0);
+  });
+
+  it('otro error mantiene la fila, muestra el mensaje y rehabilita el boton', () => {
+    aprobar.mockReturnValue(throwError(() => ({ status: 422, error: { message: 'La unidad ya no existe' } })));
+    const { fixture, pantalla, dom } = crear();
+
+    pantalla.aprobarSolicitud(1);
+    fixture.detectChanges();
+
+    expect(pantalla.solicitudes()).toHaveLength(2);
+    expect(pantalla.errorSolicitudes()).toBe('La unidad ya no existe');
+    expect(botonesAprobar(dom)[0].disabled).toBe(false);
   });
 });
