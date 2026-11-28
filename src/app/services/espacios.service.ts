@@ -2,14 +2,25 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { Espacio, CrearEspacioDto, ActualizarEspacioDto } from '../models/espacio.model';
+import {
+  Espacio,
+  CrearEspacioDto,
+  ActualizarEspacioDto,
+  JobEspacio,
+  Respuesta202,
+} from '../models/espacio.model';
+import { esperarJob } from '../shared/esperar-job';
+import { cabeceraIdempotencia, reintentarSiErrorDeRed } from '../shared/idempotency-key';
+
+export { INTERVALO_SONDEO_MS, TIEMPO_MAXIMO_ESPERA_MS } from '../shared/esperar-job';
 
 @Injectable({
   providedIn: 'root',
 })
 export class EspaciosService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = `${environment.apiEspaciosUrl || 'http://localhost:8082/api/v1'}/espacios`;
+  private readonly rootUrl = environment.apiEspaciosUrl || 'http://localhost:8082/api/v1';
+  private readonly baseUrl = `${this.rootUrl}/espacios`;
 
   private readonly GALERIA_TEMATICA: { patron: RegExp; url: string }[] = [
     {
@@ -63,21 +74,39 @@ export class EspaciosService {
       .pipe(map((espacio) => this.enriquecerConImagen(espacio)));
   }
 
-  crear(dto: CrearEspacioDto): Observable<Espacio> {
+  /** El bff acepta la mutación con 202 y un ticket: no devuelve el espacio. */
+  crear(dto: CrearEspacioDto): Observable<Respuesta202> {
     return this.http
-      .post<Espacio>(`${this.baseUrl}`, dto)
-      .pipe(map((espacio) => this.enriquecerConImagen(espacio)));
+      .post<Respuesta202>(`${this.baseUrl}`, dto, { headers: cabeceraIdempotencia() })
+      .pipe(reintentarSiErrorDeRed());
   }
 
-  actualizar(id: number, condominioId: number, dto: ActualizarEspacioDto): Observable<Espacio> {
+  actualizar(id: number, condominioId: number, dto: ActualizarEspacioDto): Observable<Respuesta202> {
     const params = new HttpParams().set('condominio_id', condominioId);
     return this.http
-      .put<Espacio>(`${this.baseUrl}/${id}`, dto, { params })
-      .pipe(map((espacio) => this.enriquecerConImagen(espacio)));
+      .put<Respuesta202>(`${this.baseUrl}/${id}`, dto, {
+        params,
+        headers: cabeceraIdempotencia(),
+      })
+      .pipe(reintentarSiErrorDeRed());
   }
 
-  eliminar(id: number, condominioId: number): Observable<void> {
+  eliminar(id: number, condominioId: number): Observable<Respuesta202> {
     const params = new HttpParams().set('condominio_id', condominioId);
-    return this.http.delete<void>(`${this.baseUrl}/${id}`, { params });
+    return this.http
+      .delete<Respuesta202>(`${this.baseUrl}/${id}`, {
+        params,
+        headers: cabeceraIdempotencia(),
+      })
+      .pipe(reintentarSiErrorDeRed());
+  }
+
+  consultarJob(ticketId: string): Observable<JobEspacio> {
+    return this.http.get<JobEspacio>(`${this.rootUrl}/jobs/${ticketId}`);
+  }
+
+  /** Espera el resultado del job (ver shared/esperar-job.ts). */
+  esperarJob(ticketId: string): Observable<JobEspacio> {
+    return esperarJob(() => this.consultarJob(ticketId));
   }
 }
