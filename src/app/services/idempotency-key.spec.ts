@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { retry } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Observable, retry } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EspaciosService } from './espacios.service';
 import { GastosComunesService } from './gastos-comunes.service';
 import { ReservasService } from './reservas.service';
@@ -86,5 +86,65 @@ describe('Idempotency-Key en mutaciones asíncronas', () => {
       expect(req.request.headers.has(CABECERA)).toBe(false);
       req.flush([]);
     }
+  });
+
+  describe('reintento ante error de red', () => {
+    const errorRed = { status: 0, statusText: 'Unknown Error' };
+    const acciones: [string, () => Observable<unknown>, string][] = [
+      [
+        'espacios.crear',
+        () => espacios.crear({ condominio_id: 1, nombre: 'Piscina', capacidad: 20 }),
+        'POST',
+      ],
+      ['reservas.cancelar', () => reservas.cancelar(7), 'DELETE'],
+      ['gastos.crear', () => gastos.crear(nuevoGasto), 'POST'],
+    ];
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it.each(acciones)(
+      '%s: error de red y luego éxito envía 2 peticiones con la misma clave',
+      (_n, accion, metodo) => {
+        let ok = false;
+        accion().subscribe(() => (ok = true));
+
+        const primero = http.expectOne((r) => r.method === metodo);
+        const clave = primero.request.headers.get(CABECERA);
+        primero.error(new ProgressEvent('error'), errorRed);
+
+        vi.advanceTimersByTime(500);
+        const segundo = http.expectOne((r) => r.method === metodo);
+        expect(segundo.request.headers.get(CABECERA)).toBe(clave);
+        segundo.flush({});
+        expect(ok).toBe(true);
+      },
+    );
+
+    it('dos errores de red seguidos fallan tras 2 peticiones', () => {
+      let status: number | undefined;
+      reservas.cancelar(7).subscribe({ error: (e) => (status = e.status) });
+
+      http.expectOne((r) => r.method === 'DELETE').error(new ProgressEvent('error'), errorRed);
+      vi.advanceTimersByTime(500);
+      http.expectOne((r) => r.method === 'DELETE').error(new ProgressEvent('error'), errorRed);
+      vi.advanceTimersByTime(500);
+
+      expect(status).toBe(0);
+      http.expectNone((r) => r.method === 'DELETE');
+    });
+
+    it('una respuesta HTTP (503) no se reintenta', () => {
+      let status: number | undefined;
+      espacios.eliminar(5, 1).subscribe({ error: (e) => (status = e.status) });
+
+      http
+        .expectOne((r) => r.method === 'DELETE')
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      vi.advanceTimersByTime(500);
+
+      expect(status).toBe(503);
+      http.expectNone((r) => r.method === 'DELETE');
+    });
   });
 });
