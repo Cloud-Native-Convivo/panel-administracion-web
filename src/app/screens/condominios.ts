@@ -112,8 +112,11 @@ export class Condominios implements OnInit {
   }
 
   protected readonly errorGuardado = this.condominiosService.error;
+  // Bloquea el doble clic: sin esto cada clic emite otro POST/PUT/DELETE.
+  protected readonly guardando = signal(false);
 
   protected guardarNuevo() {
+    if (this.guardando()) return;
     const peticion = this.modoEdicion()
       ? (() => {
           const actual = this.condominioEditando();
@@ -123,7 +126,9 @@ export class Condominios implements OnInit {
 
     if (!peticion) return;
 
+    this.guardando.set(true);
     peticion.subscribe((resultado) => {
+      this.guardando.set(false);
       if (resultado) {
         this.isModalOpen.set(false);
         this.modoEdicion.set(false);
@@ -161,8 +166,10 @@ export class Condominios implements OnInit {
 
   protected confirmarEliminar(): void {
     const c = this.condominioAEliminar();
-    if (!c) return;
+    if (!c || this.guardando()) return;
+    this.guardando.set(true);
     this.condominiosService.eliminarCondominio(c.id).subscribe((exito) => {
+      this.guardando.set(false);
       if (exito) {
         this.cerrarModalEliminar();
       }
