@@ -10,6 +10,7 @@ import {
   Respuesta202,
 } from '../models/espacio.model';
 import { esperarJob } from '../shared/esperar-job';
+import { cabeceraIdempotencia } from '../shared/idempotency-key';
 
 export { INTERVALO_SONDEO_MS, TIEMPO_MAXIMO_ESPERA_MS } from '../shared/esperar-job';
 
@@ -75,17 +76,23 @@ export class EspaciosService {
 
   /** El bff acepta la mutación con 202 y un ticket: no devuelve el espacio. */
   crear(dto: CrearEspacioDto): Observable<Respuesta202> {
-    return this.http.post<Respuesta202>(`${this.baseUrl}`, dto);
+    return this.http.post<Respuesta202>(`${this.baseUrl}`, dto, { headers: cabeceraIdempotencia() });
   }
 
   actualizar(id: number, condominioId: number, dto: ActualizarEspacioDto): Observable<Respuesta202> {
     const params = new HttpParams().set('condominio_id', condominioId);
-    return this.http.put<Respuesta202>(`${this.baseUrl}/${id}`, dto, { params });
+    return this.http.put<Respuesta202>(`${this.baseUrl}/${id}`, dto, {
+      params,
+      headers: cabeceraIdempotencia(),
+    });
   }
 
   eliminar(id: number, condominioId: number): Observable<Respuesta202> {
     const params = new HttpParams().set('condominio_id', condominioId);
-    return this.http.delete<Respuesta202>(`${this.baseUrl}/${id}`, { params });
+    return this.http.delete<Respuesta202>(`${this.baseUrl}/${id}`, {
+      params,
+      headers: cabeceraIdempotencia(),
+    });
   }
 
   consultarJob(ticketId: string): Observable<JobEspacio> {
