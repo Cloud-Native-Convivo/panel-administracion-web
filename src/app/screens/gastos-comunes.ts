@@ -25,6 +25,8 @@ import { catchError, finalize, of, switchMap, type Observable } from 'rxjs';
 
 import { GastosComunesService } from '../services/gastos-comunes.service';
 import { CondominiosService } from '../services/condominios.service';
+import { UnidadesService } from '../services/unidades.service';
+import { describirUnidad } from '../models/unidad.model';
 import type { Respuesta202 } from '../models/espacio.model';
 import { MENSAJE_SERVICIO_OCUPADO, MENSAJE_SIN_CONFIRMAR } from '../shared/mensajes-solicitud';
 import { rolesDeCuenta } from '../../auth/roles';
@@ -54,6 +56,7 @@ export class GastosComunes implements OnInit {
   private readonly service = inject(GastosComunesService);
   private readonly msalService = inject(MsalService);
   private readonly condominiosService = inject(CondominiosService);
+  private readonly unidadesService = inject(UnidadesService);
   private readonly destroyRef = inject(DestroyRef);
 
   private get condominioId(): string {
@@ -114,6 +117,11 @@ export class GastosComunes implements OnInit {
   protected readonly cobroVencimiento = signal('');
   protected readonly guardandoCobro = signal(false);
   protected readonly errorCobro = signal<string | null>(null);
+  // Unidades activas del condominio: el cobro debe llevar el mismo texto que ms-condominios
+  // entrega al residente (describirUnidad); un texto libre nunca coincidía.
+  protected readonly unidadesCobro = signal<string[]>([]);
+  protected readonly cargandoUnidades = signal(false);
+  protected readonly errorUnidades = signal<string | null>(null);
 
   // --- Modal "Registrar pago" ---
   protected readonly mostrarRegistrarPago = signal(false);
@@ -220,6 +228,25 @@ export class GastosComunes implements OnInit {
     this.errorCobro.set(null);
     this.modoEdicionCobro.set(false);
     this.mostrarModalCobro.set(true);
+    this.cargarUnidades();
+  }
+
+  private cargarUnidades(): void {
+    const condominio = this.condominiosService.condominioActivo()!;
+    this.unidadesCobro.set([]);
+    this.errorUnidades.set(null);
+    this.cargandoUnidades.set(true);
+    this.unidadesService
+      .listar(condominio.id)
+      .pipe(
+        finalize(() => this.cargandoUnidades.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (lista) =>
+          this.unidadesCobro.set(lista.map((u) => describirUnidad(condominio.tipo, u))),
+        error: () => this.errorUnidades.set('No se pudieron cargar las unidades del condominio.'),
+      });
   }
 
   protected abrirEditarCobro(): void {
@@ -241,7 +268,8 @@ export class GastosComunes implements OnInit {
 
   protected get cobroValido(): boolean {
     const monto = Number(this.cobroMonto());
-    const unidadValida = this.modoEdicionCobro() || this.cobroUnidadId().trim().length > 0;
+    const unidadValida =
+      this.modoEdicionCobro() || this.unidadesCobro().includes(this.cobroUnidadId());
     return unidadValida && this.cobroConcepto().trim().length > 0 && monto > 0;
   }
 
@@ -264,7 +292,7 @@ export class GastosComunes implements OnInit {
         ? this.service.actualizar(gastoActual.id, this.cobroUnidadId(), this.condominioId, cambios)
         : this.service.crear({
             condominioId: this.condominioId,
-            unidadId: this.cobroUnidadId().trim(),
+            unidadId: this.cobroUnidadId(),
             ...cambios,
           });
 

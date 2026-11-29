@@ -288,14 +288,26 @@
           @if (!modoEdicionCobro()) {
             <div>
               <label for="cobro-unidad" class="block text-sm font-medium text-text mb-1.5">Unidad</label>
-              <input
+              <select
                 id="cobro-unidad"
-                autofocus
-                [value]="cobroUnidadId()"
-                (input)="cobroUnidadId.set($any($event.target).value)"
-                class="w-full min-h-11 py-2.5 px-3.5 border border-muted rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
-                placeholder="Ej: 402"
-              />
+                [disabled]="cargandoUnidades() || !!errorUnidades() || unidadesCobro().length === 0"
+                (change)="cobroUnidadId.set($any($event.target).value)"
+                class="w-full min-h-11 py-2.5 px-3.5 border border-muted rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
+              >
+                <option value="" [selected]="!cobroUnidadId()">
+                  {{ cargandoUnidades() ? 'Cargando unidades…' : 'Selecciona una unidad' }}
+                </option>
+                @for (u of unidadesCobro(); track u) {
+                  <option [value]="u" [selected]="u === cobroUnidadId()">{{ u }}</option>
+                }
+              </select>
+              @if (errorUnidades()) {
+                <p role="alert" class="mt-1.5 text-sm text-red-600">{{ errorUnidades() }}</p>
+              } @else if (!cargandoUnidades() && unidadesCobro().length === 0) {
+                <p role="alert" class="mt-1.5 text-sm text-red-600">
+                  Este condominio no tiene unidades activas. Agrégalas en la sección Unidades.
+                </p>
+              }
             </div>
           }
           <div>
