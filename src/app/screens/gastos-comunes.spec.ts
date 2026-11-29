@@ -1,13 +1,27 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { MsalService } from '@azure/msal-angular';
-import { of, Subject, TimeoutError } from 'rxjs';
+import { of, Subject, throwError, TimeoutError } from 'rxjs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { GastosComunes, MENSAJE_JOB_GASTO_FALLIDO } from './gastos-comunes';
 import { MENSAJE_SIN_CONFIRMAR } from '../shared/mensajes-solicitud';
 import { GastosComunesService } from '../services/gastos-comunes.service';
 import { CondominiosService } from '../services/condominios.service';
+import { UnidadesService } from '../services/unidades.service';
+import { describirUnidad, type Unidad } from '../models/unidad.model';
 import { type GastoComun } from '../models/gasto-comun.model';
+
+const unidad = (numero: string, torre = 'UNICA', piso = '0'): Unidad => ({
+  id: Number(numero),
+  condominio_id: 1,
+  torre,
+  piso,
+  numero,
+  activa: true,
+});
+const condominioMock = (tipo: string) => ({
+  condominioActivo: signal({ id: 1, nombre: 'Test', tipo }),
+});
 
 describe('GastosComunes Screen UI Actions', () => {
   let component: GastosComunes;
@@ -49,6 +63,8 @@ describe('GastosComunes Screen UI Actions', () => {
         GastosComunes,
         { provide: GastosComunesService, useValue: mockService },
         { provide: MsalService, useValue: mockMsal },
+        { provide: CondominiosService, useValue: condominioMock('A') },
+        { provide: UnidadesService, useValue: { listar: vi.fn().mockReturnValue(of([])) } },
       ],
     });
 
@@ -184,7 +200,7 @@ describe('GastosComunes: mutaciones esperan el job del 202', () => {
       metodo: 'crear',
       abrir: (s: Estado) => {
         (s['abrirNuevoCobro'] as () => void)();
-        (s['cobroUnidadId'] as { set: (v: string) => void }).set('A-101');
+        (s['cobroUnidadId'] as { set: (v: string) => void }).set('Casa 101');
         (s['cobroConcepto'] as { set: (v: string) => void }).set('Cuota');
         (s['cobroMonto'] as { set: (v: string) => void }).set('1000');
       },
@@ -251,7 +267,8 @@ describe('GastosComunes: mutaciones esperan el job del 202', () => {
             },
           },
         },
-        { provide: CondominiosService, useValue: { condominioActivo: signal({ id: 1, nombre: 'Test' }) } },
+        { provide: CondominiosService, useValue: condominioMock('B') },
+        { provide: UnidadesService, useValue: { listar: vi.fn().mockReturnValue(of([unidad('101')])) } },
       ],
     });
     const s = TestBed.inject(GastosComunes) as unknown as Estado;
@@ -292,5 +309,143 @@ describe('GastosComunes: mutaciones esperan el job del 202', () => {
 
     expect((s[op.modal] as Signal)()).toBe(true);
     expect((s[op.error] as Signal)()).toBe(MENSAJE_SIN_CONFIRMAR);
+  });
+});
+
+describe('GastosComunes: la unidad del cobro se elige entre las del condominio', () => {
+  const aceptada = { ticket_id: 't1', estado: 'EN_COLA', status_url: '/x', creado_en: '' };
+  type Set = { set: (v: string) => void };
+
+  const montar = (tipo: string, listar: ReturnType<typeof vi.fn>) => {
+    // jsdom no implementa showModal(), que usa appModal al montar el <dialog>.
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    const service = {
+      listar: vi.fn().mockReturnValue(of({ content: [], totalPages: 0, totalElements: 0 })),
+      crear: vi.fn().mockReturnValue(of(aceptada)),
+      esperarJob: vi.fn().mockReturnValue(new Subject()),
+    };
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [GastosComunes],
+      providers: [
+        { provide: GastosComunesService, useValue: service },
+        {
+          provide: MsalService,
+          useValue: {
+            instance: {
+              getActiveAccount: vi.fn().mockReturnValue({ idTokenClaims: { roles: ['ADMIN'] } }),
+              getAllAccounts: vi.fn().mockReturnValue([]),
+            },
+          },
+        },
+        { provide: CondominiosService, useValue: condominioMock(tipo) },
+        { provide: UnidadesService, useValue: { listar } },
+      ],
+    });
+    const fixture = TestBed.createComponent(GastosComunes);
+    fixture.detectChanges();
+    const c = fixture.componentInstance as unknown as Record<string, unknown>;
+    (c['abrirNuevoCobro'] as () => void)();
+    fixture.detectChanges();
+    return { fixture, c, service };
+  };
+  const select = (f: { nativeElement: HTMLElement }) =>
+    f.nativeElement.querySelector('select#cobro-unidad') as HTMLSelectElement;
+  const rellenar = (c: Record<string, unknown>) => {
+    (c['cobroConcepto'] as Set).set('Cuota');
+    (c['cobroMonto'] as Set).set('1000');
+  };
+
+  it('lista las unidades con el texto de describirUnidad (tipo B)', () => {
+    const lista = [unidad('13'), unidad('14')];
+    const { fixture } = montar('B', vi.fn().mockReturnValue(of(lista)));
+
+    const opciones = Array.from(select(fixture).options).map((o) => o.value);
+    expect(opciones).toEqual(['', 'Casa 13', 'Casa 14']);
+    expect(opciones.slice(1)).toEqual(lista.map((u) => describirUnidad('B', u)));
+  });
+
+  it('lista las unidades con el texto de describirUnidad (tipo A)', () => {
+    const { fixture } = montar('A', vi.fn().mockReturnValue(of([unidad('504', 'B', '5')])));
+
+    expect(Array.from(select(fixture).options).map((o) => o.value)).toContain(
+      'Torre B · Piso 5 · Unidad 504',
+    );
+  });
+
+  it('crear envía unidadId exactamente igual a describirUnidad', () => {
+    const { fixture, c, service } = montar('B', vi.fn().mockReturnValue(of([unidad('13')])));
+    rellenar(c);
+    const sel = select(fixture);
+    sel.value = 'Casa 13';
+    sel.dispatchEvent(new Event('change'));
+
+    (c['guardarCobro'] as () => void)();
+
+    expect(service.crear.mock.calls[0][0].unidadId).toBe(describirUnidad('B', unidad('13')));
+    expect(service.crear.mock.calls[0][0].unidadId).toBe('Casa 13');
+  });
+
+  it('sin unidad elegida o con texto fuera de la lista no se puede crear', () => {
+    const { c } = montar('B', vi.fn().mockReturnValue(of([unidad('13')])));
+    rellenar(c);
+    expect(c['cobroValido']).toBe(false);
+
+    (c['cobroUnidadId'] as Set).set('13');
+    expect(c['cobroValido']).toBe(false);
+
+    (c['cobroUnidadId'] as Set).set('Casa 13');
+    expect(c['cobroValido']).toBe(true);
+  });
+
+  it('condominio sin unidades: mensaje, select deshabilitado y no se puede crear', () => {
+    const { fixture, c } = montar('B', vi.fn().mockReturnValue(of([])));
+    rellenar(c);
+
+    expect(select(fixture).disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('sección Unidades');
+    expect(c['cobroValido']).toBe(false);
+  });
+
+  it('cargando unidades: select deshabilitado', () => {
+    const { fixture } = montar('B', vi.fn().mockReturnValue(new Subject()));
+
+    expect(select(fixture).disabled).toBe(true);
+    expect(select(fixture).options[0].textContent).toContain('Cargando');
+  });
+
+  it('error al cargar unidades: muestra mensaje y no se puede crear', () => {
+    const { fixture, c } = montar('B', vi.fn().mockReturnValue(throwError(() => new Error('x'))));
+    rellenar(c);
+    (c['cobroUnidadId'] as Set).set('Casa 13');
+
+    expect(fixture.nativeElement.textContent).toContain('No se pudieron cargar las unidades');
+    expect(c['cobroValido']).toBe(false);
+  });
+
+  it('modo edición: la unidad es solo lectura y no se piden unidades', () => {
+    const listar = vi.fn().mockReturnValue(of([unidad('13')]));
+    const { fixture, c } = montar('B', listar);
+    listar.mockClear();
+    (c['seleccionado'] as { set: (v: GastoComun) => void }).set({
+      id: 1,
+      condominioId: '1',
+      unidadId: 'Casa 13',
+      concepto: 'Cuota',
+      monto: 1000,
+      saldoPendiente: 1000,
+      estado: 'PENDIENTE',
+      origen: 'MANUAL',
+      referenciaExterna: null,
+      fechaCreacion: '2026-11-01T10:00:00Z',
+      fechaVencimiento: null,
+    });
+    (c['abrirEditarCobro'] as () => void)();
+    fixture.detectChanges();
+
+    expect(select(fixture)).toBeNull();
+    expect(listar).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Unidad Casa 13');
+    expect(c['cobroValido']).toBe(true);
   });
 });
