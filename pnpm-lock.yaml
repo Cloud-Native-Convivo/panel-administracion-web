@@ -128,11 +128,11 @@ importers:
         specifier: ^21.2.26
         version: 21.2.26(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@angular/platform-browser@21.2.26(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2)
       '@azure/msal-angular':
-        specifier: ^6.3.3
-        version: 6.3.3(@azure/msal-browser@5.30.0)(rxjs@7.8.2)
+        specifier: ^6.4.0
+        version: 6.4.0(@azure/msal-browser@5.31.1)(rxjs@7.8.2)
       '@azure/msal-browser':
-        specifier: ^5.30.0
-        version: 5.30.0
+        specifier: ^5.31.1
+        version: 5.31.1
       lucide-angular:
         specifier: ^1.0.0
         version: 1.0.0(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))
@@ -376,18 +376,18 @@ packages:
       '@angular/platform-browser': 21.2.26
       rxjs: ^6.5.3 || ^7.4.0
 
-  '@azure/msal-angular@6.3.3':
-    resolution: {integrity: sha512-2QmYHLAfgCw9EHIssU0Wq7rJpR1WtJDDKNPuIn0WvlAotPJxCo/sA1AUv37HvagvMHZ8m53K56rt5Ni0VvGHSw==}
+  '@azure/msal-angular@6.4.0':
+    resolution: {integrity: sha512-JYNY4QZupV1cS7t5ngPjvMBEPbfN2hDfJLcs04aNcxv7svsJSpjgB/5FZaZOWMdgYl3l3dJ22ziSbDMP/kI2ag==}
     peerDependencies:
-      '@azure/msal-browser': ^5.30.0
+      '@azure/msal-browser': ^5.31.0
       rxjs: ^7.4.0
 
-  '@azure/msal-browser@5.30.0':
-    resolution: {integrity: sha512-o/ADxWxEFcVrE65a7ssOGuxnivq8lcy+2hSGlOOwtn0gGd6iiwl3q8/BMVRorYE81UB/r4B+8WGEUxWnqP7ryA==}
+  '@azure/msal-browser@5.31.1':
+    resolution: {integrity: sha512-DUthLEckBls+DlmJ0gHGJCNx/DH6uPup81v6l9jH1DIz8KPiMuPXfA4Ri4hGel7bwqkvHQW1Ln0vJqfZOQdmbQ==}
     engines: {node: '>=0.8.0'}
 
-  '@azure/msal-common@16.17.0':
-    resolution: {integrity: sha512-rNvtEm7Axzj18neIk0C8kjr1ZXbJsHkWDqGedCfOiLVBjSCxWBcbJ26/I7g9owoeGKUoyrOgs73cIk7WxLd9qA==}
+  '@azure/msal-common@16.18.0':
+    resolution: {integrity: sha512-s8KSGftv9kpQDD4RpOPTdsyK3SjSIKdCNDfAjeWOQAKi/EkNZ0Bk9ePZS+rUdYXXSSuQH5n992+zOZFP60W+uw==}
     engines: {node: '>=0.8.0'}
 
   '@babel/code-frame@7.29.7':
@@ -3319,17 +3319,17 @@ snapshots:
       rxjs: 7.8.2
       tslib: 2.9.1
 
-  '@azure/msal-angular@6.3.3(@azure/msal-browser@5.30.0)(rxjs@7.8.2)':
+  '@azure/msal-angular@6.4.0(@azure/msal-browser@5.31.1)(rxjs@7.8.2)':
     dependencies:
-      '@azure/msal-browser': 5.30.0
+      '@azure/msal-browser': 5.31.1
       rxjs: 7.8.2
       tslib: 2.9.1
 
-  '@azure/msal-browser@5.30.0':
+  '@azure/msal-browser@5.31.1':
     dependencies:
-      '@azure/msal-common': 16.17.0
+      '@azure/msal-common': 16.18.0
 
-  '@azure/msal-common@16.17.0': {}
+  '@azure/msal-common@16.18.0': {}
 
   '@babel/code-frame@7.29.7':
     dependencies:
